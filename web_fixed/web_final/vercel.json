@@ -1,0 +1,16 @@
+{
+  "version": 2,
+  "env": {
+    "WAF_URL": "https://firewall-o5y1.onrender.com"
+  },
+  "build": {
+    "env": {
+      "WAF_URL": "https://firewall-o5y1.onrender.com"
+    }
+  },
+  "routes": [
+    { "handle": "filesystem" },
+    { "src": "^/$", "dest": "/public/index.html" },
+    { "src": "^/(?!api/)(.*)$", "dest": "/public/$1" }
+  ]
+}
