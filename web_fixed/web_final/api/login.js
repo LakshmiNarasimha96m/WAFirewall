@@ -2,12 +2,16 @@ import fetch from 'node-fetch';
 import { validateField, sanitizeInput } from '../utils/wafRules.js';
 import { parseJsonBody } from '../utils/parseBody.js';
 
-const WAF_URL = process.env.WAF_URL || 'https://firewall-o5y1.onrender.com';
+const WAF_URL = process.env.WAF_URL || 'https://firewall-1-jajw.onrender.com';
+const NOTIFY_SECRET = process.env.NOTIFY_SECRET || '';
 
 function notifyServer(data) {
   fetch(`${WAF_URL}/api/notify`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Notify-Secret': NOTIFY_SECRET
+    },
     body: JSON.stringify(data)
   }).catch(() => {});
 }
@@ -37,19 +41,8 @@ export default async function handler(req, res) {
     const wafResult = await wafRes.json();
 
     if (wafResult.block === true) {
-      // Full details — server only
-      console.warn('[WAF BLOCK] login |', 'attack:', wafResult.attack_type,
-        '| confidence:', wafResult.confidence,
-        '| explanation:', wafResult.explanation,
-        '| payload:', username.slice(0, 120));
-
-      notifyServer({
-        attack_type: wafResult.attack_type,
-        confidence:  wafResult.confidence,
-        explanation: wafResult.explanation,
-        payload:     username,
-        source:      'login'
-      });
+      // WAF already logged full details in its own alert_store (Render dashboard).
+      console.warn('[WAF BLOCK] login | payload:', username.slice(0, 120));
 
       // Client gets only a plain blocked message — no attack details
       return res.status(400).json({

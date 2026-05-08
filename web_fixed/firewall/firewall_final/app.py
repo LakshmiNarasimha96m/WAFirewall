@@ -382,11 +382,11 @@ def index():
 def waf_api():
     """
     Expects: {"payload": "...", "source": "search|login|register"}
-    Returns: {"block": true/false, "attack_type": ..., "confidence": ..., "explanation": ...}
+    Returns: {"block": true/false}  — full details are kept server-side only.
     """
     data = request.get_json(silent=True)
     if not data or "payload" not in data:
-        return jsonify({"block": False, "error": "No payload provided"}), 400
+        return jsonify({"block": False}), 400
 
     payload = data["payload"]
     source = data.get("source", "web-app")
@@ -394,6 +394,7 @@ def waf_api():
     res = run_ml_check(payload)
 
     if res["block"]:
+        # Store full details in admin dashboard (server-side only)
         alert_store.append({
             "timestamp": datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC"),
             "attack_type": res["attack_type"],
@@ -402,19 +403,33 @@ def waf_api():
             "payload": payload,
             "source": source
         })
+        # Log to server stdout (visible only in Render logs)
+        print(f"[WAF BLOCK] source={source} | attack={res['attack_type']} "
+              f"| confidence={res['confidence']:.2f} | payload={payload[:120]}",
+              flush=True)
+        # Return ONLY block decision — no attack details exposed to callers
+        return jsonify({"block": True})
 
-    return jsonify(res)
+    return jsonify({"block": False})
 
 
 # ============================================================
 # NOTIFICATION endpoint (extra: web app can push alerts here)
 # ============================================================
+NOTIFY_SECRET = os.environ.get("NOTIFY_SECRET", "")
+
 @app.route("/api/notify", methods=["POST"])
 def notify():
     """
-    Receives pre-built alert notifications from the web app.
+    Receives pre-built alert notifications from the trusted Node.js web app.
     Body: {attack_type, confidence, explanation, payload, source}
+    Protected by X-Notify-Secret header (set NOTIFY_SECRET env var on Render).
     """
+    if NOTIFY_SECRET:
+        incoming = request.headers.get("X-Notify-Secret", "")
+        if incoming != NOTIFY_SECRET:
+            return jsonify({"status": "error", "message": "Unauthorized"}), 403
+
     data = request.get_json(silent=True)
     if not data:
         return jsonify({"status": "error", "message": "No data"}), 400

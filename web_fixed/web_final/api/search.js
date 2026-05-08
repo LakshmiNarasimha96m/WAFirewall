@@ -2,7 +2,8 @@ import fetch from 'node-fetch';
 import { parseJsonBody } from '../utils/parseBody.js';
 import { inspectInput } from '../utils/wafRules.js';
 
-const WAF_URL = process.env.WAF_URL || 'https://firewall-o5y1.onrender.com';
+const WAF_URL = process.env.WAF_URL || 'https://firewall-1-jajw.onrender.com';
+const NOTIFY_SECRET = process.env.NOTIFY_SECRET || '';
 
 const sampleProducts = [
   { title: 'Abstract oil painting',  description: 'A colorful abstract oil painting for modern interiors.' },
@@ -11,11 +12,15 @@ const sampleProducts = [
   { title: 'Minimalist art print',   description: 'A simple, elegant print that works in every home.' }
 ];
 
-// Send full attack details ONLY to the server admin dashboard (Render)
+// Send full attack details ONLY to the Render admin dashboard (server-to-server)
 function notifyServer(data) {
   fetch(`${WAF_URL}/api/notify`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      // Shared secret so only our Node.js server can push alerts
+      'X-Notify-Secret': NOTIFY_SECRET
+    },
     body: JSON.stringify(data)
   }).catch(() => {});
 }
@@ -43,20 +48,9 @@ export default async function handler(req, res) {
     const wafResult = await wafRes.json();
 
     if (wafResult.block === true) {
-      // Log full details on SERVER only (Vercel server logs)
-      console.warn('[WAF BLOCK] search |', 'attack:', wafResult.attack_type,
-        '| confidence:', wafResult.confidence,
-        '| explanation:', wafResult.explanation,
-        '| payload:', searchTerm.slice(0, 120));
-
-      // Send full details to Render admin dashboard
-      notifyServer({
-        attack_type: wafResult.attack_type,
-        confidence:  wafResult.confidence,
-        explanation: wafResult.explanation,
-        payload:     searchTerm,
-        source:      'search'
-      });
+      // WAF already stored full details in its own alert_store.
+      // We just log the payload on our side for Vercel logs.
+      console.warn('[WAF BLOCK] search | payload:', searchTerm.slice(0, 120));
 
       // Tell client ONLY that the request was blocked — NO details
       return res.status(200).json({
@@ -69,8 +63,8 @@ export default async function handler(req, res) {
     console.error('[WAF UNREACHABLE] search:', err?.message);
     const local = inspectInput(searchTerm);
     if (local.blocked === true) {
-      console.warn('[WAF BLOCK][local fallback] search | reason:', local.reason,
-        '| payload:', searchTerm.slice(0, 120));
+      console.warn('[WAF BLOCK][local fallback] search | payload:', searchTerm.slice(0, 120));
+      // Notify the Render dashboard about the locally-caught attack
       notifyServer({
         attack_type: 'XSS / Injection (local fallback)',
         confidence:  1,
